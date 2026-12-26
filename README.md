@@ -1,14 +1,14 @@
 # OrphBot ROS 2 Package
 
-OrphBot is a small Raspberry Pi Zero 2 W skid-steer robot for the Hack Club Waypoint guide. This package provides the real robot bringup nodes, keyboard teleop, Xbox-controller teleop, command-based odometry, an MPU6050 IMU node, an OLED fluid-display node, a simple autonomous routine, and RViz assets.
+OrphBot is a small Raspberry Pi Zero 2 W mecanum-drive robot for the Hack Club Waypoint guide. This package provides the real robot bringup nodes, keyboard teleop, Xbox-controller teleop, command-based odometry, an MPU6050 IMU node, an OLED mascot display node, an optional servo node, a gyro-corrected autonomous square, and RViz assets.
 
-The robot can drive from `/cmd_vel`, publish `/odom`, `/path`, TF from `odom` to `base_link`, publish raw IMU data on `/imu/data_raw`, and animate the onboard OLED from IMU motion.
+The robot can drive from `/cmd_vel`, publish `/odom`, `/path`, TF from `odom` to `base_link`, publish raw IMU data on `/imu/data_raw`, and show an animated mascot on the onboard OLED.
 
 ## Hardware
 
 - Raspberry Pi Zero 2 W with Ubuntu 24.04 64-bit
 - Two DRV8833 motor driver modules
-- Four DC motors in skid steer
+- Four DC motors with mecanum wheels
 - MPU6050 IMU breakout on I2C bus 1
 - 0.96 inch 128x64 I2C OLED on the same SDA/SCL bus
 - Six SK6812 Mini-E LEDs wired to `LED_DATA`/GPIO18 for future effects
@@ -56,7 +56,7 @@ Accessories:
 | `LED_DATA` | GPIO18 | 12 | SK6812 data |
 | `GPIO4` | GPIO4 | 7 | spare header |
 | `GPIO5` | GPIO5 | 29 | spare header |
-| `GPIO9` | GPIO9 | 21 | spare header |
+| `GPIO9` | GPIO9 | 21 | optional servo signal |
 
 ## Flash And SSH
 
@@ -85,7 +85,7 @@ export ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrast
 curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb"
 sudo dpkg -i /tmp/ros2-apt-source.deb
 sudo apt update
-sudo apt install -y ros-jazzy-ros-base ros-jazzy-rmw-cyclonedds-cpp python3-colcon-common-extensions python3-rosdep python3-gpiozero python3-lgpio python3-smbus2 i2c-tools git
+sudo apt install -y ros-jazzy-ros-base ros-jazzy-rmw-cyclonedds-cpp python3-colcon-common-extensions python3-rosdep python3-gpiozero python3-lgpio python3-smbus2 i2c-tools build-essential git
 ```
 
 On the laptop, install the desktop tools so RViz is available:
@@ -199,7 +199,7 @@ source ~/orphbot_ws/src/orphbot-package/orphbot/config/robot_env.sh
 ros2 launch orphbot bringup.launch.py max_pwm:=0.35
 ```
 
-The bringup starts the motor driver, robot description, odometry, MPU6050 node, OLED fluid display, and a static `map` to `odom` transform for RViz. If the OLED is disconnected, use `use_oled:=false` while debugging. If the IMU is not detected, fix I2C before treating the robot as complete.
+The bringup starts the motor driver, robot description, odometry, MPU6050 node, OLED mascot, drive controller (`tcp_teleop_bridge`), and a static `map` to `odom` transform for RViz. The drive controller continuously publishes `/cmd_vel`, so send drive input to `/teleop_cmd` instead. It also accepts unauthenticated drive commands on TCP port 8765, so run it only on a trusted network. The servo is off by default; `use_servo:=true` enables it and requires a running `pigpiod`. If the OLED is disconnected, use `use_oled:=false` while debugging. If the IMU is not detected, fix I2C before treating the robot as complete.
 
 For a first controlled motor check from another terminal on the robot, keep the robot on the stand and publish a short slow command:
 
@@ -207,9 +207,11 @@ For a first controlled motor check from another terminal on the robot, keep the 
 source /opt/ros/jazzy/setup.bash
 source ~/orphbot_ws/install/setup.bash
 source ~/orphbot_ws/src/orphbot-package/orphbot/config/robot_env.sh
-ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.16}, angular: {z: 0.0}}" -r 10 -t 20 -w 0 --keep-alive 0.1
-ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}" --once -w 0 --keep-alive 0.1
+ros2 topic pub /teleop_cmd geometry_msgs/msg/Twist "{linear: {x: 0.4}, angular: {z: 0.0}}" -r 10 -t 20 -w 0 --keep-alive 0.1
+ros2 topic pub /teleop_cmd geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}" --once -w 0 --keep-alive 0.1
 ```
+
+`/teleop_cmd` values are normalized from -1 to 1, not m/s.
 
 ## Motor Direction Test
 
@@ -237,9 +239,9 @@ source ~/orphbot_ws/src/orphbot-package/orphbot/config/wsl_env.sh
 ros2 run orphbot keyboard_teleop
 ```
 
-Keys: hold `W` forward, hold `S` backward, hold `A` left, hold `D` right, Space or `X` stop, `+` faster, `-` slower, `Q` quit. The keyboard teleop opens a small GUI window so it can use real key press and key release events.
+Keys: hold `W`/`S` to drive forward/backward, `A`/`D` to strafe left/right, and Left/Right arrows to turn. `P` starts the autonomous square, Space or `X` stops, and `Q` quits. The keyboard teleop opens a small GUI window so it can use real key press and key release events.
 
-Xbox controller option:
+Xbox controller option (publishes `/cmd_vel` directly, so it currently conflicts with the drive controller in bringup; do not run both):
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -270,14 +272,9 @@ The URDF requires `orphbot/meshes/orphbot_body.stl` for the robot body. STEP fil
 
 Tell everyone nearby before running autonomy. Keep the robot on a stand for the first run.
 
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/orphbot_ws/install/setup.bash
-source ~/orphbot_ws/src/orphbot-package/orphbot/config/robot_env.sh
-ros2 launch orphbot auton.launch.py max_pwm:=0.35
-```
+With bringup running on the robot, press `P` in the `keyboard_teleop` window. The robot drives a four-leg square with timed sides and gyro-targeted 90 degree turns. Space, `X`, or any drive key cancels it.
 
-This drives forward briefly, stops, turns, stops, then drives forward again.
+Do not use the older `auton.launch.py`; its `/cmd_vel` commands conflict with the drive controller.
 
 ## MPU6050 Checks
 

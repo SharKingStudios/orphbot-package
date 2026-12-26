@@ -1,6 +1,6 @@
 motor_driver:
   ros__parameters:
-    max_pwm: 0.35
+    max_pwm: 1.0
     deadband: 0.04
     cmd_timeout: 0.5
     max_linear_speed: 0.4
@@ -12,6 +12,8 @@ motor_driver:
     right_rear_pins: [20, 21]
     invert_left: false
     invert_right: false
+    invert_right_front: true
+    invert_right_rear: true
 
 odom_publisher:
   ros__parameters:
@@ -32,13 +34,50 @@ mpu6050_node:
     frame_id: imu_link
     publish_rate: 20.0
 
+tcp_teleop_bridge:
+  ros__parameters:
+    linear_speed: 0.4
+    angular_speed: 1.5
+    command_timeout: 0.35
+    heading_hold_enabled: true
+    heading_kp: 1.8
+    heading_kd: 0.25
+    max_heading_correction: 0.50
+    imu_yaw_sign: 1.0
+    imu_timeout: 0.30
+    servo_step_degrees: 5.0
+    servo_min_angle: -15.0
+    servo_max_angle: 90.0
+    auton_forward_speed: 0.16
+    auton_turn_speed: 0.80
+    auton_forward_duration: 1.20
+    auton_pause_duration: 0.40
+    auton_start_delay: 1.00
+    auton_turn_angle: 1.5708
+    auton_turn_tolerance: 0.08
+    auton_turn_kp: 1.20
+    auton_turn_min_speed: 0.60
+    auton_turn_timeout: 3.0
+
+servo_controller:
+  ros__parameters:
+    gpio_pin: 9
+    min_angle: -15.0
+    max_angle: 90.0
+    neutral_angle: 0.0
+    direction: -1.0
+    min_pulse_width: 0.001
+    max_pulse_width: 0.002
+    frame_width: 0.020
+    settle_seconds: 0.60
+
 oled_fluid:
   ros__parameters:
     bus: 1
     address: 60
     width: 128
     height: 64
-    display_rate: 15.0
+    display_rate: 20.0
     particle_count: 42
     imu_topic: imu/data_raw
     splash_seconds: 1.5

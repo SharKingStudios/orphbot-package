@@ -50,6 +50,10 @@ class MotorDriver(Node):
         self.declare_parameter('right_rear_pins', [20, 21])
         self.declare_parameter('invert_left', False)
         self.declare_parameter('invert_right', False)
+        self.declare_parameter('invert_left_front', False)
+        self.declare_parameter('invert_left_rear', False)
+        self.declare_parameter('invert_right_front', False)
+        self.declare_parameter('invert_right_rear', False)
 
         self.max_pwm = float(self.get_parameter('max_pwm').value)
         self.deadband = float(self.get_parameter('deadband').value)
@@ -58,6 +62,12 @@ class MotorDriver(Node):
         self.max_angular_speed = float(self.get_parameter('max_angular_speed').value)
         self.invert_left = bool(self.get_parameter('invert_left').value)
         self.invert_right = bool(self.get_parameter('invert_right').value)
+        self.invert_motors = [
+            self.invert_left or bool(self.get_parameter('invert_left_front').value),
+            self.invert_left or bool(self.get_parameter('invert_left_rear').value),
+            self.invert_right or bool(self.get_parameter('invert_right_front').value),
+            self.invert_right or bool(self.get_parameter('invert_right_rear').value),
+        ]
 
         self.enable = None
         try:
@@ -91,8 +101,7 @@ class MotorDriver(Node):
         ]
 
         self.last_cmd_time = 0.0
-        self.last_left = 0.0
-        self.last_right = 0.0
+        self.last_speeds = [0.0] * 4
         self.create_subscription(Twist, 'cmd_vel', self.cmd_vel_callback, 10)
         self.create_timer(0.1, self.watchdog)
         self.get_logger().info(f'Motor driver ready, max_pwm={self.max_pwm:.2f}')
@@ -105,22 +114,24 @@ class MotorDriver(Node):
 
     def cmd_vel_callback(self, msg):
         linear = self._normalize(msg.linear.x, self.max_linear_speed)
+        strafe = self._normalize(msg.linear.y, self.max_linear_speed)
         angular = self._normalize(msg.angular.z, self.max_angular_speed)
 
-        left = linear - angular
-        right = linear + angular
-        largest = max(1.0, abs(left), abs(right))
-        left /= largest
-        right /= largest
-
-        if self.invert_left:
-            left = -left
-        if self.invert_right:
-            right = -right
-
-        left = self._apply_limit(left)
-        right = self._apply_limit(right)
-        self.set_sides(left, right)
+        # X-roller mecanum convention: +linear.y strafes left, +angular.z
+        # rotates counter-clockwise. Motor order is LF, LR, RF, RR.
+        speeds = [
+            linear - strafe - angular,
+            linear + strafe - angular,
+            linear + strafe + angular,
+            linear - strafe + angular,
+        ]
+        largest = max(1.0, *(abs(speed) for speed in speeds))
+        speeds = [speed / largest for speed in speeds]
+        speeds = [
+            -speed if invert else speed
+            for speed, invert in zip(speeds, self.invert_motors)
+        ]
+        self.set_motors([self._apply_limit(speed) for speed in speeds])
         self.last_cmd_time = time.monotonic()
 
     def _normalize(self, value, max_value):
@@ -133,13 +144,10 @@ class MotorDriver(Node):
             return 0.0
         return max(-self.max_pwm, min(self.max_pwm, value * self.max_pwm))
 
-    def set_sides(self, left, right):
-        for motor in self.motors[:2]:
-            motor.set_speed(left)
-        for motor in self.motors[2:]:
-            motor.set_speed(right)
-        self.last_left = left
-        self.last_right = right
+    def set_motors(self, speeds):
+        for motor, speed in zip(self.motors, speeds):
+            motor.set_speed(speed)
+        self.last_speeds = list(speeds)
 
     def watchdog(self):
         if self.last_cmd_time and (time.monotonic() - self.last_cmd_time) > self.cmd_timeout:
@@ -147,7 +155,7 @@ class MotorDriver(Node):
             self.last_cmd_time = 0.0
 
     def stop(self):
-        self.set_sides(0.0, 0.0)
+        self.set_motors([0.0] * 4)
 
     def destroy_node(self):
         self.stop()

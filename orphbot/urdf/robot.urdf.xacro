@@ -5,7 +5,9 @@
 
   <link name="base_link">
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <!-- STL chassis footprint is centered at approximately (75, -75) mm;
+           the forward forks are intentionally excluded from this center. -->
+      <origin xyz="-0.075 0.075 0" rpy="0 0 0"/>
       <geometry>
         <mesh filename="$(arg base_mesh)" scale="$(arg base_mesh_scale)"/>
       </geometry>

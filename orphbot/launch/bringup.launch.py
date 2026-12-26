@@ -12,7 +12,9 @@ def generate_launch_description():
     urdf_path = f'{package_share}/urdf/robot.urdf.xacro'
     config_path = f'{package_share}/config/orphbot.yaml'
     max_pwm = LaunchConfiguration('max_pwm')
+    use_imu = LaunchConfiguration('use_imu')
     use_oled = LaunchConfiguration('use_oled')
+    use_servo = LaunchConfiguration('use_servo')
     robot_description = ParameterValue(
         Command(['xacro ', urdf_path]),
         value_type=str,
@@ -20,7 +22,9 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('max_pwm', default_value='0.35'),
+        DeclareLaunchArgument('use_imu', default_value='true'),
         DeclareLaunchArgument('use_oled', default_value='true'),
+        DeclareLaunchArgument('use_servo', default_value='false'),
         Node(
             package='tf2_ros',
             executable='static_transform_publisher',
@@ -50,6 +54,7 @@ def generate_launch_description():
             executable='mpu6050_node',
             name='mpu6050_node',
             output='screen',
+            condition=IfCondition(use_imu),
             parameters=[config_path],
         ),
         Node(
@@ -69,5 +74,20 @@ def generate_launch_description():
                 config_path,
                 {'max_pwm': ParameterValue(max_pwm, value_type=float)},
             ],
+        ),
+        Node(
+            package='orphbot',
+            executable='tcp_teleop_bridge',
+            name='tcp_teleop_bridge',
+            output='screen',
+            parameters=[config_path],
+        ),
+        Node(
+            package='orphbot',
+            executable='servo_controller',
+            name='servo_controller',
+            output='screen',
+            condition=IfCondition(use_servo),
+            parameters=[config_path],
         ),
     ])

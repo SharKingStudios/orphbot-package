@@ -819,3 +819,92 @@ has_imu_link False
 ```
 
 WSL also resolved `map -> base_link` with `tf2_echo`. Tk is installed in WSL (`Tk 8.6`) for the GUI teleop window.
+
+
+## Development Robot Notes
+
+Setup and networking details specific to the development robot and its laptop.
+
+- The development Pi was reached at `orphbot.local` or its DHCP address (`10.0.0.99` on home LAN, `192.168.137.x` on the laptop hotspot). Find the hotspot lease by MAC address rather than assuming an address.
+- SSH was enabled on the first boot by an empty `ssh` file on the boot partition, and the boot-partition cloud-init seed was edited to join the hotspot. This worked for the development robot but is not required; Raspberry Pi Imager's SSH and Wi-Fi options cover the same setup.
+- The development robot's login password was the Ubuntu default during setup and was changed afterward. Do not record it in the repo.
+- Earlier IMU history: the bus showed no device, then the MPU6050 appeared at `0x68` after the Pi I2C baud rate was set to `100000`. A Pi config with `50000` had also been in place at one point.
+- One-direction motor history: the development robot's `left_front` pins were `[5, 6]` before the PCB alignment commit `56a85e4`, which changed the pair to `[6, 13]`. After alignment, a one-direction motor was diagnosed with `motor_test` at `0.55` PWM, starting around that value because the yellow TT motors needed more PWM than the earlier `0.35` default.
+- WSL firewall rule for the development robot used `10.0.0.99` in the rule name and `-RemoteAddresses`. The runbook uses `<robot-ip>` placeholders.
+- WSL Cyclone DDS pin: `orphbot/config/cyclonedds_wsl.xml` names `eth0`, which matched the development laptop's WSL LAN interface (`ip route get 10.0.0.99` showed `dev eth0`).
+
+## MPU6050 Status - December 8, 2026
+
+Hardware status after the robot was power-cycled and reconnected to the laptop hotspot:
+
+- The Pi was reachable by SSH, running Ubuntu 24.04 on a Pi Zero 2 W, with `/dev/i2c-1` present and the `ubuntu` user in the `i2c` group.
+- `/boot/firmware/config.txt` still had the reversible 10 kHz test active: `dtparam=i2c_arm_baudrate=10000` and `dtoverlay=i2c1,pins_2_3`. The earlier `.before-10khz-i2c-test` backup holds the `100000` setting.
+- `i2cdetect -y 1` showed no acknowledged addresses, and `i2cget -y 1 0x68 0x75` returned `Read failed`. A later scan showed the same result, so the 10 kHz test was negative.
+- The passive Arduino Mega observer on pins 20 (SDA) and 21 (SCL) was captured on COM3 during scans. SCL went low thousands of times per 100 ms window, but SDA_low stayed at `0` in every window, and SDA read high when idle.
+
+Interpretation:
+
+- The Pi is clocking SCL on the bus, so the I2C controller and pin mux are active.
+- SDA never goes low at the observer. A Pi master must drive SDA low for address bits, and the MPU6050 must pull SDA low to acknowledge. Neither happened.
+- This points to the SDA path, sensor power, or sensor connection, not the Pi's I2C software. Checks, in order: Pi pin 3 is seated in the header and reaches the MPU6050 SDA pin with continuity; the observer's SDA lead is on the same net as Pi pin 3; the MPU6050 VCC measures 3.3 V with GND continuity; AD0 is tied to GND.
+- The PCB alignment commit `56a85e4` also added an OLED on the same bus at `0x3C`, and the OLED is not connected. That should not stop an MPU6050 ACK, but leave it out of the bus while testing.
+
+Next steps:
+
+- Restore the 100 kHz baud rate after the hardware check: copy `/boot/firmware/config.txt.before-10khz-i2c-test` back to `/boot/firmware/config.txt`, or set `dtparam=i2c_arm_baudrate=100000`, then reboot.
+- Re-run `i2cdetect -y 1` and the `WHO_AM_I` read after the physical check.
+
+## Home LAN and Waypoint guide check — December 24, 2026
+
+- The development Pi joined the normal home LAN, and WSL2 mirrored networking
+  reached it without a hotspot relay. The Pi's former hotspot-only Cyclone DDS
+  configuration prevented its local IMU subscriber from receiving samples;
+  the Pi-only `lan.conf` systemd drop-in now uses domain 17 and normal subnet
+  discovery. The OLED's IMU counter began reporting received samples after the
+  change. The original service file remains in place.
+- A scoped Hyper-V UDP rule for domain 17 and the home subnet was installed
+  for the WSL test. The multicast-only discovery did not find the robot in this
+  WSL/LAN setup; setting `ROS_STATIC_PEERS` to its current LAN address worked.
+  The precise cause was not isolated to the network, Windows, WSL, or firewall.
+  A stale ROS daemon also masked valid data until commands used `--no-daemon`.
+- WSL received live IMU and odometry messages, and a read-only
+  `/motor_driver` parameter request succeeded in both directions. RViz opened
+  and the user confirmed the model appeared. The STL's chassis footprint is
+  centered near (75, -75) mm in mesh coordinates; the URDF offset now centers
+  `base_link` on the chassis, excluding the forks, and the user confirmed it.
+- The published IRL guide recommends standard keyboard teleop publishing
+  directly to `/cmd_vel`. This development robot's personal TCP controller
+  continuously publishes that same topic, including zeros when idle. Starting
+  standard teleop alongside it risks competing commands. Do not treat standard
+  teleop or the guide's autonomy sequence as validated on this robot until
+  command ownership is addressed and a supervised motor/watchdog test is done.
+  Do not launch a second Pi bringup alongside the running service.
+
+### Follow-up measurement
+
+- With mirrored WSL and the Pi on the same home subnet, unicast static-peer
+  discovery again worked, while a daemon-free multicast discovery query did
+  not. A separate test packet sent from the Pi to the DDS discovery multicast
+  group was not observed by a WSL listener. This does not identify whether the
+  AP, Windows, WSL, or a firewall filtered it, and does not prove poor signal.
+  Ten WSL-to-Pi pings all returned, averaging approximately 5.9 ms. Keep the
+  static-peer step as a conditional troubleshooting option, not a universal
+  setup requirement. The previous WSL NAT configuration was for a separate
+  hotspot experiment and is not part of the home-LAN guide.
+- The Pi-specific early OLED helper now runs with restricted root access so it
+  can open the root-owned I2C device before udev changes its group. Its runtime
+  directory and lock are shared with the `i2c` group so Dozer can take over.
+  A power-cycle test recorded the first OLED frame at 15.71 seconds since
+  Linux boot and confirmed the helper exited successfully and Dozer started.
+  This measurement does not include firmware time before Linux starts.
+- A supervised stand test sent normalized forward intent through the runbook's
+  `/teleop_cmd` path for two seconds at 35%, then at 60%. `/cmd_vel` showed
+  forward followed by zero 0.34 s and 0.28 s respectively after the test
+  publisher stopped. The user observed only the front-left wheel moving and
+  stopping at both speeds after a hardware change. The other three wheels and
+  a successful physical square remain unvalidated; do not infer that ROS
+  command delivery alone proves the motors are functioning. The user confirmed
+  that W and key release in the WSL `keyboard_teleop` window moved and stopped
+  the front-left wheel. The user also pressed P: the autonomous routine started
+  but cancelled on a gyro-targeted turn timeout; `/cmd_vel` was subsequently
+  verified zero.

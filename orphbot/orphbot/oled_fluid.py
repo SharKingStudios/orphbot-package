@@ -8,6 +8,33 @@ from rclpy.node import Node
 
 G_TO_MS2 = 9.80665
 
+# Compact-support density kernel for a monochrome metaball surface.  Sampling at
+# full OLED resolution keeps the boundary smooth without a GPU or dependencies.
+METABALL_RADIUS = 7
+METABALL_KERNEL = tuple(
+    (dx, dy, (METABALL_RADIUS * METABALL_RADIUS - dx * dx - dy * dy) ** 2)
+    for dy in range(-METABALL_RADIUS, METABALL_RADIUS + 1)
+    for dx in range(-METABALL_RADIUS, METABALL_RADIUS + 1)
+    if dx * dx + dy * dy < METABALL_RADIUS * METABALL_RADIUS
+)
+METABALL_THRESHOLD = 1700
+
+
+def draw_metaballs(display, particles, left, top, right, bottom):
+    """Draw a thresholded sum of particle densities inside the container."""
+    width = display.width
+    field = [0] * (width * display.height)
+    for x, y, _vx, _vy in particles:
+        cx, cy = round(x), round(y)
+        for dx, dy, weight in METABALL_KERNEL:
+            px, py = cx + dx, cy + dy
+            if left <= px <= right and top <= py <= bottom:
+                field[py * width + px] += weight
+    for py in range(top, bottom + 1):
+        for px in range(left, right + 1):
+            if field[py * width + px] >= METABALL_THRESHOLD:
+                display.pixel(px, py)
+
 
 class SSD1306:
     def __init__(self, bus, address, width=128, height=64):
@@ -231,8 +258,10 @@ class OLEDFluid(Node):
         self.display.line(8, 11, self.display.width - 9, 11)
         if now - self.start_time < self.splash_seconds:
             self._draw_splash(now)
-        for x, y, _vx, _vy in self.particles:
-            self.display.fill_circle(x, y, 2.0)
+        draw_metaballs(
+            self.display, self.particles, 3, 15,
+            self.display.width - 4, self.display.height - 4,
+        )
         self._draw_imu_dot(now)
 
     def _draw_splash(self, now):
@@ -257,29 +286,8 @@ class OLEDFluid(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = None
-    try:
-        node = OLEDFluid()
-        rclpy.spin(node)
-    except RuntimeError as exc:
-        temp_node = node
-        if temp_node is None:
-            temp_node = rclpy.create_node('oled_fluid_startup_error')
-        temp_node.get_logger().error(str(exc))
-    except KeyboardInterrupt:
-        pass
-    finally:
-        if node is not None:
-            try:
-                node.destroy_node()
-            except KeyboardInterrupt:
-                pass
-        try:
-            if rclpy.ok():
-                rclpy.shutdown()
-        except Exception:
-            pass
+    from .oled_mascot import main as mascot_main
+    mascot_main(args)
 
 
 if __name__ == '__main__':

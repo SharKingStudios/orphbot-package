@@ -24,7 +24,7 @@ def generate_launch_description():
             name='simple_auton',
             output='screen',
             parameters=[{
-                'forward_speed': ParameterValue('0.12', value_type=float),
+                'forward_speed': ParameterValue('0.35', value_type=float),
                 'turn_speed': ParameterValue('0.45', value_type=float),
             }],
         ),

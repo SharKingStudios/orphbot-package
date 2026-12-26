@@ -19,6 +19,7 @@ setup(
         (os.path.join('share', package_name, 'cad'), glob('cad/*')),
         (os.path.join('share', package_name, 'rviz'), glob('rviz/*')),
         (os.path.join('share', package_name, 'config'), glob('config/*')),
+        (os.path.join('share', package_name, 'dozer'), glob('assets/dozer/*.h') + glob('assets/dozer/dozer_bridge.cpp')),
         (os.path.join('share', package_name, 'docs'), glob('../docs/*')),
     ],
     install_requires=['setuptools'],
@@ -31,13 +32,17 @@ setup(
     entry_points={
         'console_scripts': [
             'keyboard_teleop = orphbot.keyboard_teleop:main',
+            'drive_test = orphbot.drive_test:main',
             'motor_driver = orphbot.motor_driver:main',
             'motor_test = orphbot.motor_test:main',
             'mpu6050_node = orphbot.mpu6050_node:main',
             'odom_publisher = orphbot.odom_publisher:main',
             'oled_fluid = orphbot.oled_fluid:main',
             'robot_description_publisher = orphbot.robot_description_publisher:main',
+            'servo_zero = orphbot.servo_zero:main',
+            'servo_controller = orphbot.servo_controller:main',
             'simple_auton = orphbot.simple_auton:main',
+            'tcp_teleop_bridge = orphbot.tcp_teleop_bridge:main',
         ],
     },
 )

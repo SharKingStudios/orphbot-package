@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500">
+<rect width="500" height="500" fill="black"/>
+<g transform="translate(12 8) scale(.95)" stroke="white" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+  <!-- chassis and top plane -->
+  <path d="M 13,219 L 270,193 L 303,334 L 48,355 Z" fill="black"/>
+  <path d="M 13,219 L 113,172 L 395,142 L 270,193 Z" fill="black"/>
+  <path d="M 270,193 L 395,142 L 415,271 L 303,334 Z" fill="black"/>
+  <!-- three wheels -->
+  <g fill="black">
+    <ellipse cx="69" cy="364" rx="32" ry="31"/>
+    <ellipse cx="155" cy="356" rx="32" ry="31"/>
+    <ellipse cx="242" cy="347" rx="32" ry="31"/>
+  </g>
+  <g fill="white" stroke="none">
+    <circle cx="69" cy="364" r="11"/>
+    <circle cx="155" cy="356" r="11"/>
+    <circle cx="242" cy="347" r="11"/>
+  </g>
+  <!-- beacon -->
+  <path d="M 154,162 L 154,143 C 154,117 170,103 191,103 C 214,103 229,119 230,143 L 230,155 Z" fill="black"/>
+  <path d="M 166,140 Q 168,120 184,118" fill="none" stroke-width="9"/>
+  <path d="M 193,134 L 193,148" fill="none" stroke-width="9"/>
+  <path d="M 151,163 L 236,150 L 236,168 Q 205,186 154,183 Z" fill="black"/>
+  <!-- blade -->
+  <path d="M 290,213 Q 339,190 434,154 Q 431,220 486,272 L 343,352 Q 296,330 282,285 Q 270,246 290,213 Z" fill="white" stroke="black" stroke-width="15"/>
+  <path d="M 290,213 Q 339,190 434,154 Q 431,220 486,272 L 343,352 Q 296,330 282,285 Q 270,246 290,213 Z" fill="white" stroke="white" stroke-width="5"/>
+  <!-- eyes and smile -->
+  <g fill="black" stroke="none">
+    <ellipse cx="337" cy="266" rx="19" ry="25" transform="rotate(17 337 266)"/>
+    <ellipse cx="411" cy="232" rx="17" ry="25" transform="rotate(-5 411 232)"/>
+  </g>
+  <g fill="white" stroke="none">
+    <ellipse cx="337" cy="265" rx="9" ry="14" transform="rotate(17 337 265)"/>
+    <ellipse cx="411" cy="232" rx="7" ry="14" transform="rotate(-5 411 232)"/>
+  </g>
+  <path d="M 338,311 Q 360,327 378,302 L 393,282 Q 398,277 408,278 Q 433,282 446,258" fill="none" stroke="black" stroke-width="12"/>
+</g></svg>
