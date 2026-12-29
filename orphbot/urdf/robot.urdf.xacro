@@ -6,8 +6,10 @@
   <link name="base_link">
     <visual>
       <!-- STL chassis footprint is centered at approximately (75, -75) mm;
-           the forward forks are intentionally excluded from this center. -->
-      <origin xyz="-0.075 0.075 0" rpy="0 0 0"/>
+           the forward forks are intentionally excluded from this center.
+           The forks point along mesh +Y, so turn the mesh -90 degrees to face
+           the ROS forward axis, +X. -->
+      <origin xyz="0.075 0.075 0" rpy="0 0 -1.570796"/>
       <geometry>
         <mesh filename="$(arg base_mesh)" scale="$(arg base_mesh_scale)"/>
       </geometry>

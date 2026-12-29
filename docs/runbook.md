@@ -276,11 +276,25 @@ run:
 
 ~~~text
 auton_forward_duration   # side length
-auton_turn_kp            # corner response
-auton_turn_min_speed     # overcome motor deadband
-auton_turn_tolerance     # accepted heading error
+auton_forward_speed      # keep well above the stall point so sides stay even
+auton_turn_min_command   # weakest push that turns the wheels (1.5 = full power)
+auton_turn_kp            # main push per radian left, up to auton_turn_speed
+auton_turn_coast_delay   # motor and gyro delay after power is cut (seconds)
+auton_turn_coast_decel   # how quickly friction stops a turn (rad/s^2)
+auton_turn_nudge_angle   # errors below this get single short nudges (radians)
+auton_turn_ramp          # extra push added while the wheels stay stuck
+auton_turn_tolerance     # accepted heading error (radians)
+auton_turn_settle_rate   # turn rate that counts as stopped (rad/s)
+auton_turn_settle_time   # time stopped before checking the heading
 auton_turn_timeout       # fail-safe limit
 ~~~
+
+A turn ends only when the robot is within tolerance and has stopped, and it is
+corrected if it coasts past. Each turn is one push, cut when the angle left
+equals the predicted coast, then short corrections. The coast prediction learns
+from every large turn and is logged as coast scale. Headings are measured from the start of the
+routine, so an error in one leg or corner is removed by the next. Raising the
+tolerance does not fix overshoot; adjust the coast settings instead.
 
 Do not convert gyro-targeted turns into fixed-duration turns. Change one
 parameter at a time, rebuild on the Pi, and retest with room to stop safely.
@@ -292,5 +306,10 @@ IMU/odometry delivery, and a read-only parameter request and reply using a
 static robot peer. RViz opens via WSLg. Pi bringup and earlier motor output and
 mecanum mixing tests have also been performed.
 
-Still requiring physical confirmation on the current chassis: the first
-gyro-targeted square run and its forward-distance calibration.
+Confirmed on the development robot's floor on December 28, 2026: forward,
+backward, strafe and turn directions; the gyro-targeted square, with each corner
+ending within about 3 degrees by the robot's own gyro; and the TCP drive command
+returning to zero after a silent or dropped connection.
+
+Still requiring physical confirmation: how closely the square closes on its
+start point. Side length is timed, not measured, so it varies with friction.

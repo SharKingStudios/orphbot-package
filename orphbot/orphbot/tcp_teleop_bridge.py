@@ -7,6 +7,7 @@ import threading
 import time
 
 from geometry_msgs.msg import Twist
+from orphbot.turn_controller import TurnController, wrap_angle
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Imu
@@ -33,16 +34,23 @@ class TcpTeleopBridge(Node):
         self.declare_parameter('servo_step_degrees', 5.0)
         self.declare_parameter('servo_min_angle', -15.0)
         self.declare_parameter('servo_max_angle', 90.0)
-        self.declare_parameter('auton_forward_speed', 0.16)
+        self.declare_parameter('auton_forward_speed', 0.24)
         self.declare_parameter('auton_turn_speed', 0.80)
-        self.declare_parameter('auton_forward_duration', 1.20)
+        self.declare_parameter('auton_forward_duration', 0.63)
         self.declare_parameter('auton_pause_duration', 0.40)
         self.declare_parameter('auton_start_delay', 1.00)
         self.declare_parameter('auton_turn_angle', math.pi / 2.0)
-        self.declare_parameter('auton_turn_tolerance', 0.08)
-        self.declare_parameter('auton_turn_kp', 1.20)
-        self.declare_parameter('auton_turn_min_speed', 0.60)
-        self.declare_parameter('auton_turn_timeout', 3.0)
+        # The wheels stall below about 35% power; 0.57 / 1.5 is 38%.
+        self.declare_parameter('auton_turn_kp', 1.2)
+        self.declare_parameter('auton_turn_min_command', 0.57)
+        self.declare_parameter('auton_turn_ramp', 0.10)
+        self.declare_parameter('auton_turn_nudge_angle', 0.20)
+        self.declare_parameter('auton_turn_coast_delay', 0.08)
+        self.declare_parameter('auton_turn_coast_decel', 30.0)
+        self.declare_parameter('auton_turn_tolerance', 0.05)
+        self.declare_parameter('auton_turn_settle_rate', 0.08)
+        self.declare_parameter('auton_turn_settle_time', 0.10)
+        self.declare_parameter('auton_turn_timeout', 5.0)
 
         self.publisher = self.create_publisher(Twist, 'cmd_vel', 10)
         self.servo_publisher = self.create_publisher(Float32, 'servo_angle', 10)
@@ -92,14 +100,15 @@ class TcpTeleopBridge(Node):
         self.auton_turn_angle = float(
             self.get_parameter('auton_turn_angle').value
         )
-        self.auton_turn_tolerance = float(
-            self.get_parameter('auton_turn_tolerance').value
-        )
-        self.auton_turn_kp = float(
-            self.get_parameter('auton_turn_kp').value
-        )
-        self.auton_turn_min_speed = float(
-            self.get_parameter('auton_turn_min_speed').value
+        self._turn_controller = TurnController(
+            max_command=self.auton_turn_speed,
+            **{
+                name: float(self.get_parameter(f'auton_turn_{name}').value)
+                for name in (
+                    'min_command', 'kp', 'ramp', 'nudge_angle', 'coast_delay',
+                    'coast_decel', 'tolerance', 'settle_rate', 'settle_time',
+                )
+            },
         )
         self.auton_turn_timeout = float(
             self.get_parameter('auton_turn_timeout').value
@@ -112,6 +121,8 @@ class TcpTeleopBridge(Node):
         self._yaw = 0.0
         self._yaw_target = 0.0
         self._gyro_z = 0.0
+        self._gyro_bias = 0.0
+        self._idle_since = None
         self._last_imu_time = None
         self._last_imu_received = 0.0
         self._translation_was_active = False
@@ -121,6 +132,8 @@ class TcpTeleopBridge(Node):
         self._auton_step_index = 0
         self._auton_step_started = 0.0
         self._auton_turn_target = None
+        # Planned heading, fixed at the start so corner errors cannot add up.
+        self._auton_heading = None
         self._stop_event = threading.Event()
         self._server = None
         self._thread = threading.Thread(target=self._serve, daemon=True)
@@ -214,6 +227,7 @@ class TcpTeleopBridge(Node):
             self._auton_step_index = 0
             self._auton_step_started = now
             self._auton_turn_target = None
+            self._auton_heading = None
             self._auton_active = True
             self._active_keys.clear()
             self._analog_command = None
@@ -242,6 +256,8 @@ class TcpTeleopBridge(Node):
             if step[0] == 'timed':
                 _, duration, forward, turn = step
                 if now - self._auton_step_started < duration:
+                    if forward and self._auton_heading is None:
+                        self._auton_heading = self._yaw
                     return forward, 0.0, turn
                 self._advance_auton_step_locked(now)
                 continue
@@ -251,20 +267,23 @@ class TcpTeleopBridge(Node):
                 self._cancel_auton_locked('MPU6050 data became stale')
                 return None
             if self._auton_turn_target is None:
-                self._auton_turn_target = self._wrap_angle(self._yaw + turn_angle)
+                self._auton_heading = self._wrap_angle(
+                    self._auton_heading + turn_angle
+                )
+                self._auton_turn_target = self._auton_heading
+                self._turn_controller.reset()
             error = self._wrap_angle(self._auton_turn_target - self._yaw)
-            if abs(error) <= self.auton_turn_tolerance:
+            turn_speed, done = self._turn_controller.update(error, self._gyro_z, now)
+            if done:
+                self.get_logger().info(
+                    f'Turn settled with {math.degrees(error):.1f} deg error, '
+                    f'coast scale {self._turn_controller.coast_scale:.2f}'
+                )
                 self._advance_auton_step_locked(now)
                 continue
             if now - self._auton_step_started >= self.auton_turn_timeout:
                 self._cancel_auton_locked('gyro-targeted turn timed out')
                 return None
-            turn_speed = max(
-                -self.auton_turn_speed,
-                min(self.auton_turn_speed, self.auton_turn_kp * error),
-            )
-            if abs(turn_speed) < self.auton_turn_min_speed:
-                turn_speed = math.copysign(self.auton_turn_min_speed, error)
             return 0.0, 0.0, turn_speed
         return None
 
@@ -315,8 +334,17 @@ class TcpTeleopBridge(Node):
 
     def _imu_callback(self, message):
         now = time.monotonic()
-        gyro_z = float(message.angular_velocity.z) * self.imu_yaw_sign
+        raw_gyro_z = float(message.angular_velocity.z) * self.imu_yaw_sign
         with self._lock:
+            # Learn the gyro's zero offset only while parked, so it does not
+            # build up as a false heading change.
+            if (
+                self._idle_since is not None
+                and now - self._idle_since > 1.0
+                and abs(raw_gyro_z - self._gyro_bias) < 0.05
+            ):
+                self._gyro_bias += 0.05 * (raw_gyro_z - self._gyro_bias)
+            gyro_z = raw_gyro_z - self._gyro_bias
             if self._last_imu_time is not None:
                 dt = min(0.2, max(0.0, now - self._last_imu_time))
                 self._yaw = self._wrap_angle(self._yaw + gyro_z * dt)
@@ -326,7 +354,7 @@ class TcpTeleopBridge(Node):
 
     @staticmethod
     def _wrap_angle(angle):
-        return (angle + 3.141592653589793) % (2.0 * 3.141592653589793) - 3.141592653589793
+        return wrap_angle(angle)
 
     def _serve(self):
         try:
@@ -417,6 +445,8 @@ class TcpTeleopBridge(Node):
             elif translating and self.heading_hold_enabled and imu_fresh:
                 if not self._translation_was_active:
                     self._yaw_target = self._yaw
+                if auton is not None and self._auton_heading is not None:
+                    self._yaw_target = self._auton_heading
                 heading_error = self._wrap_angle(self._yaw_target - self._yaw)
                 correction = self.heading_kp * heading_error - self.heading_kd * self._gyro_z
                 correction = max(
@@ -430,6 +460,11 @@ class TcpTeleopBridge(Node):
                 correction = 0.0
 
         message.angular.z = manual_turn + correction
+        with self._lock:
+            if translating or message.angular.z:
+                self._idle_since = None
+            elif self._idle_since is None:
+                self._idle_since = time.monotonic()
         self.publisher.publish(message)
 
     def destroy_node(self):

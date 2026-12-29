@@ -78,7 +78,10 @@ class KeyboardTeleop(Node):
         if pending is not None:
             root.after_cancel(pending)
         if key in MOTION_KEYS:
-            self.publish_autonomy_command('STOP')
+            # Keyboard auto-repeat calls this many times per second. STOP also
+            # clears the drive command on the robot, so send it only once.
+            if key not in self.active_keys:
+                self.publish_autonomy_command('STOP')
             self.active_keys.add(key)
             self.stop_publishes_remaining = 0
         elif key in ('space', 'x'):
