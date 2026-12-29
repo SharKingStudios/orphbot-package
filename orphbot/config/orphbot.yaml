@@ -26,6 +26,10 @@ odom_publisher:
     cmd_timeout: 0.55
     path_min_distance: 0.01
     path_min_yaw: 0.05
+    path_publish_rate: 2.0  # the full path is large; sending it faster loads Wi-Fi
+    use_imu_yaw: true
+    imu_yaw_sign: 1.0
+    imu_timeout: 0.30
 
 mpu6050_node:
   ros__parameters:
@@ -48,16 +52,22 @@ tcp_teleop_bridge:
     servo_step_degrees: 5.0
     servo_min_angle: -15.0
     servo_max_angle: 90.0
-    auton_forward_speed: 0.16
+    auton_forward_speed: 0.24  # 60% power; near the 35% stall point leg length varies
     auton_turn_speed: 0.80
-    auton_forward_duration: 1.20
+    auton_forward_duration: 0.63
     auton_pause_duration: 0.40
     auton_start_delay: 1.00
     auton_turn_angle: 1.5708
-    auton_turn_tolerance: 0.08
-    auton_turn_kp: 1.20
-    auton_turn_min_speed: 0.60
-    auton_turn_timeout: 3.0
+    auton_turn_kp: 1.2
+    auton_turn_min_command: 0.57  # 38% power; the wheels stall below about 35%
+    auton_turn_ramp: 0.10
+    auton_turn_nudge_angle: 0.20
+    auton_turn_coast_delay: 0.08
+    auton_turn_coast_decel: 30.0
+    auton_turn_tolerance: 0.05
+    auton_turn_settle_rate: 0.08
+    auton_turn_settle_time: 0.10
+    auton_turn_timeout: 5.0
 
 servo_controller:
   ros__parameters:
